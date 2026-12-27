@@ -17,6 +17,7 @@ class Session:
         self.share = Path(get_package_share_directory(PACKAGE))
         self.mode = options["mode"]
         self.arm = options["arm_id"]
+        self.joints = [f"{self.arm}_joint{i}" for i in range(1, 8)]
         self.sim = options["backend"] == "sim"
         self.time = {"use_sim_time": self.sim}
         self.mode_config = self.share / "config" / self.mode

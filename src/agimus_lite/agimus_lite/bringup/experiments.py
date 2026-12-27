@@ -1,5 +1,8 @@
 """Mode-specific ROS nodes. The control algorithms run in the upstream libraries."""
+from pathlib import Path
+
 import xacro
+import yaml
 
 from launch.actions import RegisterEventHandler, TimerAction
 from launch.event_handlers import OnProcessStart
@@ -31,11 +34,14 @@ def _mpc(session):
         "agimus_controller_params.yaml", option="controller_config",
         replacements={"ocp_file": extra.get("ocp", {}).get("definition_yaml_file", "")},
     )
-    return session.node(
-        "agimus_controller_ros", "agimus_controller_node",
-        parameters=[config, extra],
+    mpc_config = yaml.safe_load(Path(config).read_text())["agimus_controller_node"]["ros__parameters"]
+    timing = {"ocp_dt": float(mpc_config["ocp"]["dt"])}
+    controller = session.node(
+        PACKAGE, "agimus_controller_node",
+        parameters=[config, extra, {"moving_joint_names": session.joints}],
         remappings=[("robot_description", "robot_description_with_collision")],
     )
+    return controller, timing
 
 
 def _delayed_start(trigger, delay, node):
@@ -125,7 +131,7 @@ def _vision(session, object_frame):
     return actions
 
 
-def _pick_place(session, controller):
+def _pick_place(session, controller, timing):
     opts = session.options
     object_id = int(opts["object_name"].removeprefix("obj_"))
     object_frame = f"{opts['dataset_name']}-obj_{object_id:06d}"
@@ -143,12 +149,20 @@ def _pick_place(session, controller):
                 "vision_type": opts["vision_type"], "dataset_name": opts["dataset_name"],
                 "arm_id": session.arm, "object_name": f"obj_{object_id:02d}",
                 "physical_scene": session.sim and opts["vision_type"] in ("apriltag_det", "happypose"),
+                "plan_only": session.enabled("plan_only"),
+                "release_height": float(opts["release_height"]),
             },
-            {"visual_servoing_enabled": session.enabled("visual_servoing")},
+            {"visual_servoing_enabled": session.enabled("visual_servoing"),
+             "moving_joint_names": session.joints, **timing},
         ],
         additional_env={"HPP_HOST": "127.0.0.1", "HPP_PORT": opts["hpp_port"]},
     )
+    pose_relay = session.node(
+        PACKAGE, "visual_target",
+        parameters=[{"object_frame": object_frame}],
+    )
     startup = [
+        pose_relay,
         _environment(session, "pick_place/urdf/environment.urdf.xacro",
                      {"physical_scene": str(session.sim and not opts["vision_type"].startswith("simulate_")).lower()}),
         static_tf(session, "world" if session.sim else f"{session.arm}_link0", "support_link",
@@ -158,8 +172,8 @@ def _pick_place(session, controller):
     if session.sim and not opts["vision_type"].startswith("simulate_"):
         startup.append(session.node(
             "ros_gz_bridge", "parameter_bridge",
-            arguments=["/model/tagged_box/pose@tf2_msgs/msg/TFMessage[ignition.msgs.Pose_V"],
-            remappings=[("/model/tagged_box/pose", "/agimus_lite/ground_truth")],
+            arguments=["/world/empty/dynamic_pose/info@tf2_msgs/msg/TFMessage[ignition.msgs.Pose_V"],
+            remappings=[("/world/empty/dynamic_pose/info", "/agimus_lite/ground_truth")],
         ))
     return [controller, task], startup
 
@@ -168,24 +182,21 @@ def experiment_actions(session):
     if session.mode == "pd_plus":
         params = session.config("pd_plus_controller_params.yaml", option="controller_config")
         return [session.node(PACKAGE, "pd_plus_controller", parameters=[params])], []
-    controller = _mpc(session)
+    controller, timing = _mpc(session)
     display = []
     if session.enabled("use_rviz"):
-        tool = session.arm + ("_hand_tcp" if session.mode == "pick_place" else "_hand")
+        tool = session.arm + ("_hand" if session.mode == "collision_avoidance" else "_hand_tcp")
         display = [session.node(
             PACKAGE, "trajectory_display", parameters=[{"arm_id": session.arm, "tool_frame_id": tool}],
         )]
     if session.mode == "pick_place":
-        task, startup = _pick_place(session, controller)
+        task, startup = _pick_place(session, controller, timing)
         return task, startup + display
     if session.mode == "mpc":
         params = session.config("trajectory_weights.yaml", option="task_config")
         reference = session.node(
-            "agimus_controller_ros", "simple_trajectory_publisher", parameters=[params],
-            arguments=[
-                "-T", session.options["trajectory_period"], "-A", session.options["trajectory_amplitude"],
-                session.arm + "_joint3", session.arm + "_joint5",
-            ],
+            PACKAGE, "simple_trajectory_publisher",
+            parameters=[params, {"moving_joint_names": session.joints, **timing}],
         )
         return [controller], [
             _delayed_start(controller, 2.0, reference),

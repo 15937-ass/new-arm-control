@@ -10,11 +10,10 @@ import time
 import typing as T
 
 
-from tf2_ros import StaticTransformBroadcaster
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_system_default
-from geometry_msgs.msg import Pose, TransformStamped, PoseStamped
+from geometry_msgs.msg import Pose, PoseStamped
 from sensor_msgs.msg import JointState
 from vision_msgs.msg import Detection2DArray, Detection2D
 
@@ -26,11 +25,11 @@ from agimus_lite.planning.hpp_client import (
     get_q_dq_ddq_arrays_from_path,
 )
 from agimus_lite.tasks.pick_place.async_subscriber import AsyncSubscriber
-from agimus_controller_ros.simple_trajectory_publisher import (
+from agimus_lite.controllers.trajectory_publisher import (
     SimpleTrajectoryPublisher,
 )
 
-from agimus_controller_ros.ros_utils import pose_msg_to_se3, se3_to_transform_msg
+from agimus_controller_ros.ros_utils import pose_msg_to_se3
 
 
 def map_object_id(obj_id, dataset="tless"):
@@ -133,6 +132,9 @@ class Orchestrator(object):
         self.report = report
         self.physical_scene = self._node.declare_parameter("physical_scene", False).value
         self.object_name = self._node.declare_parameter("object_name", "obj_31").value
+        self.visual_servoing_enabled = self._node.declare_parameter("visual_servoing_enabled", True).value
+        self.plan_only = self._node.declare_parameter("plan_only", False).value
+        self.release_height = self._node.declare_parameter("release_height", 0.15).value
         self.param = OrchestratorParams()
 
         self.source_bin_pose = [0.5, 0.3, 0.9, 0.0, 0.0, 0.0, 1.0]
@@ -204,7 +206,6 @@ class Orchestrator(object):
             )
         else:
             raise RuntimeError(f"Unknown vision type, got {self.vision_type}")
-        self.tf_broadcaster = StaticTransformBroadcaster(self._node)
 
         self.in_arm_link0_M_support_link = get_in_arm_link0_M_support_link()
         self.in_arm_link0_M_support_link.translation = np.array([0.422, 0.0, -0.92])
@@ -331,7 +332,7 @@ class Orchestrator(object):
     def close_gripper(self):
         if self.is_simulation:
             result = self.franka_gripper_cient.send_goal(position=0.0, max_effort=self.param.max_holding_force)
-            return result.stalled or result.reached_goal
+            return result.stalled
         return self.franka_gripper_cient.grasp()
 
     def joint_positions(self, state):
@@ -402,6 +403,16 @@ class Orchestrator(object):
                 pin.SE3ToXYZQUAT(in_arm_link0_M_object),
             )
 
+    def wait_for_endpoint(self, path, stage):
+        target = np.asarray(path.call(path.length())[0][:7])
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            q = np.asarray(self.joint_positions(self.state_client.wait_for_future())[:7])
+            error = np.max(np.abs(q - target))
+            if error < 0.08:
+                return
+        raise RuntimeError(f"MPC {stage} endpoint tracking error {error:.3f} rad")
+
     def go_to(
         self,
         desired_configuration: T.List[float],
@@ -433,22 +444,6 @@ class Orchestrator(object):
             self.trajectory_publisher, self.trajectory_publisher.future_trajectory_done
         )
 
-    def publish_transform_in_tf(
-        self, parent_frame, child_frame, transform: pin.SE3, stamp
-    ) -> None:
-        """Publish desired static transform, mainly used to decide what object to track."""
-        t = TransformStamped()
-
-        # Read message content and assign it to
-        # corresponding tf variables
-        t.header.stamp = stamp
-        t.header.frame_id = parent_frame
-        t.child_frame_id = child_frame
-        t.transform = se3_to_transform_msg(transform)
-
-        # Send the transformation
-        self.tf_broadcaster.sendTransform(t)
-
     def pick_and_place(
         self,
         object_name: str,
@@ -460,7 +455,8 @@ class Orchestrator(object):
         rclpy.spin_until_future_complete(self.trajectory_publisher, init, timeout_sec=30)
         if not init.done():
             raise RuntimeError("The trajectory publisher did not initialize")
-        self.open_gripper()
+        if not self.plan_only:
+            self.open_gripper()
         self.report("waiting_for_detection")
         start_pose, goal_pose = self.get_object_start_and_goal_pose(object_name, use_hardcoded_poses)
         self.report("planning")
@@ -473,15 +469,13 @@ class Orchestrator(object):
             arm_id=self.arm_id,
             use_camera=not self.physical_scene,
         )
-        self.publish_transform_in_tf(
-            parent_frame=map_object_id(object_name, dataset=self.dataset_name),
-            child_frame="current_object",
-            transform=pin.SE3.Identity(),
-            stamp=self._node.get_clock().now().to_msg(),
-        )
         q = self.joint_positions(self.state_client.wait_for_future())
         self.hpp_client.set_relative_start_obj_pose(start_pose[1], q, start_pose[0])
-        self.hpp_client.set_goal_obj_pose(goal_pose[0], goal_pose[1][:3])
+        release_position = goal_pose[1][:3]
+        if self.physical_scene:
+            # Keep the carried box clear of the tray while the fingers open.
+            release_position[2] = self.release_height
+        self.hpp_client.set_goal_obj_pose(goal_pose[0], release_position)
         paths = self.hpp_client.plan_pick_and_place(
             q_init=q, visualize=enable_visualization_in_gepetto_gui,
         )
@@ -489,12 +483,16 @@ class Orchestrator(object):
             raise RuntimeError("HPP could not plan pick and place")
         grasp, place, retreat = paths
         self.report("planned")
+        if self.plan_only:
+            return
         servo_range = None
-        if self.trajectory_publisher.params.visual_servoing_enabled:
+        if self.visual_servoing_enabled:
             approach_duration = grasp.pathAtRank(grasp.numberPaths() - 1).length()
             servo_range = [grasp.length() - approach_duration, grasp.length()]
         self.add_trajectory_to_publish(grasp, visual_servoing_time_range=servo_range)
         self.wait_for_trajectory(grasp.length())
+        self.wait_for_endpoint(grasp, "grasp")
+        self.report("closing_gripper")
         accepted = self.close_gripper()
         state = self.gripper_reader.wait_for_future()
         fingers = dict(zip(state.name, state.position))
@@ -504,9 +502,12 @@ class Orchestrator(object):
         self.report(f"grasped:{width:.4f}")
         self.add_trajectory_to_publish(place)
         self.wait_for_trajectory(place.length())
+        self.wait_for_endpoint(place, "place")
+        self.report("releasing")
         self.open_gripper()
         self.add_trajectory_to_publish(retreat)
         self.wait_for_trajectory(retreat.length())
+        self.wait_for_endpoint(retreat, "retreat")
         self.report("complete")
 
     def close(self):

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+cache="$root/.cache"
+wheel=numpy-1.24.4-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+wheel_url="https://files.pythonhosted.org/packages/10/be/ae5bf4737cb79ba437879915791f6f26d92583c738d7d960ad94e5c36adf/$wheel"
+mkdir -p "$cache/wheels" "$cache/runtime-sources"
+if [[ ! -f "$cache/wheels/$wheel" ]]; then
+    curl --fail --silent --show-error --location --retry 3 --connect-timeout 20 --max-time 180 \
+        "$wheel_url" -o "$cache/wheels/$wheel.partial"
+    mv "$cache/wheels/$wheel.partial" "$cache/wheels/$wheel"
+fi
+python3 -m zipfile -t "$cache/wheels/$wheel" >/dev/null
+
+AGIMUS_LITE_SOURCE_DIR="$root/dependencies/sources" \
+    "$root/dependencies/fetch-sources" hpp-bin-picking hpp-gepetto-viewer-v7 jrl-cmakemodules
+for name in hpp-bin-picking hpp-gepetto-viewer-v7 jrl-cmakemodules; do
+    read -r _ _ revision _ < <(awk -v item="$name" '$1 == item' "$root/dependencies/sources.tsv")
+    git -C "$root/dependencies/sources/$name" archive "$revision" > "$cache/runtime-sources/$name.tar"
+done

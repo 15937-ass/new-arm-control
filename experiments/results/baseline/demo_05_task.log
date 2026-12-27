@@ -1,0 +1,56 @@
+[INFO] [1798291890.748878320] [simple_trajectory_publisher]: Waiting for reply from service /linear_feedback_controller/get_parameters...
+[INFO] [1798291890.821959225] [simple_trajectory_publisher]: Received q0 = [-0.0, -0.78, 0.0, -2.41, -0.0, 1.57, 0.78].
+[INFO] [1798291890.825239394] [simple_trajectory_publisher]: Wait for robot model and q0
+[INFO] [1798291890.827808102] [simple_trajectory_publisher]: Waiting for reply from service /agimus_controller_node/get_parameters...
+[INFO] [1798291890.828513319] [simple_trajectory_publisher]: Simple trajectory publisher node started.
+[INFO] [1798291890.866777132] [pick_and_place]: Waiting for Franka gripper action server...
+[INFO] [1798291890.870178708] [pick_and_place]: Sending goal: position=0.039, max_effort=10.0
+[INFO] [1798291891.908054207] [simple_trajectory_publisher]: Wait for robot model and q0
+[INFO] [1798291892.356041842] [simple_trajectory_publisher]: Received robot description.
+Loaded URDF from XML.
+[INFO] [1798291897.053665223] [simple_trajectory_publisher]: Model loaded, pin_model.nq = 7
+[INFO] [1798291897.055038868] [simple_trajectory_publisher]: Model loaded, reduced self.q0 = [-4.49412371e-07 -7.80812865e-01  5.22160958e-08 -2.41345792e+00
+ -3.15776204e-14  1.57033227e+00  7.80000000e-01]
+Starting original obj_31 task
+hppcorbaserver
+Error=XML_ERROR_EMPTY_DOCUMENT ErrorID=13 (0xd) Line number=0
+Part and box loaded
+waiting for obj pose
+got obj pose
+Start object pose w.r.t root of hpp robot is set to [0.14999999999999997, -0.20000000000000004, 1.05, 0.0, 0.0, 0.7071067811865474, 0.7071067811865477] with panda/fer_link0 being the reference pose
+Building constraint graph
+Started building the graph
+Finished building the graph
+The graph took  0.6537632942199707 s to build.
+Building effector.
+Generating goal configurations.
+Traceback (most recent call last):
+  File "/tmp/agimus-original-pick-run.py", line 6, in <module>
+    orchestrator.pick_and_place("obj_31", enable_visualization_in_gepetto_gui=False)
+  File "/home/gepetto/ros2_ws/install/local/lib/python3.10/dist-packages/agimus_demo_05_pick_and_place/orchestrator.py", line 481, in pick_and_place
+    self.hpp_client.plan_pick_and_place(
+  File "/home/gepetto/ros2_ws/install/local/lib/python3.10/dist-packages/agimus_demo_05_pick_and_place/hpp_client.py", line 402, in plan_pick_and_place
+    self.v = self.vf.createViewer()
+  File "/usr/local/lib/python3.10/site-packages/hpp/gepetto/manipulation/viewer_factory.py", line 143, in createViewer
+    return Parent.createViewer(self, ViewerClass, *args, **kwargs)
+  File "/usr/local/lib/python3.10/site-packages/hpp/gepetto/viewer_factory.py", line 201, in createViewer
+    v = ViewerClass(self.problemSolver, viewerClient, ghost=ghost, *args, **kwargs)
+  File "/usr/local/lib/python3.10/site-packages/hpp/gepetto/manipulation/viewer.py", line 48, in __init__
+    Parent.__init__(
+  File "/usr/local/lib/python3.10/site-packages/hpp/gepetto/viewer.py", line 164, in __init__
+    raise e
+  File "/usr/local/lib/python3.10/site-packages/hpp/gepetto/viewer.py", line 157, in __init__
+    viewerClient = GuiClient()
+  File "/usr/local/lib/python3.10/site-packages/gepetto/corbaserver/client.py", line 56, in __init__
+    self.gui = _initWithDirectLink(self.orb, urlGepettoGui)
+  File "/usr/local/lib/python3.10/site-packages/gepetto/corbaserver/client.py", line 174, in _initWithDirectLink
+    client = obj._narrow(GraphicalInterface)
+  File "/opt/openrobots/lib/python3.10/site-packages/omniORB/CORBA.py", line 584, in _narrow
+    return self._obj.narrow(repoId, 1)
+omniORB.CORBA._omni_sys_exc: CORBA.TRANSIENT(omniORB.TRANSIENT_ConnectFailed, CORBA.COMPLETED_NO)
+Exception ignored in: <function CorbaServer.__del__ at 0x7d8d0e4d4dc0>
+Traceback (most recent call last):
+  File "/home/gepetto/ros2_ws/install/local/lib/python3.10/dist-packages/agimus_demo_05_pick_and_place/corba.py", line 67, in __del__
+  File "/home/gepetto/ros2_ws/install/local/lib/python3.10/dist-packages/agimus_demo_05_pick_and_place/corba.py", line 62, in kill
+  File "/usr/local/lib/python3.10/site-packages/hpp/corbaserver/tools.py", line 28, in Tools
+ImportError: sys.meta_path is None, Python is likely shutting down

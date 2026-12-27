@@ -2,6 +2,7 @@
 from pathlib import Path
 
 import xacro
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch.actions import IncludeLaunchDescription, Shutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -77,6 +78,14 @@ def robot_actions(session, on_active):
     model = description / "robots" / session.arm
     config = session.share / "config/robot"
     controller_params = session.config("controllers.yaml", base=config)
+    if session.sim and session.mode == "pick_place":
+        resolved = Path(controller_params)
+        controllers = yaml.safe_load(resolved.read_text())
+        profiles = yaml.safe_load((session.mode_config / "sim_gripper.yaml").read_text())
+        controllers["gripper_action_controller"]["ros__parameters"].update({
+            f"gains.{session.arm}_finger_joint1": profiles["finger_gains"],
+        })
+        resolved.write_text(yaml.safe_dump(controllers, sort_keys=False))
     feedback_params = session.config("linear_feedback_controller_params.yaml", option="lfc_config", base=config)
     model_args = {
         "robot_ip": session.options["robot_ip"],
@@ -139,12 +148,35 @@ def robot_actions(session, on_active):
             world.write_text((model_dir / world.name).read_text().replace("@MODEL_DIR@", model_dir.as_uri()))
         else:
             world = description / "worlds/empty.sdf"
+            if session.mode == "collision_avoidance" and not session.options["gz_world"]:
+                world_xml = world.read_text()
+                world = Path(session.temp.name) / "collision_avoidance.sdf"
+                plugin = (
+                    '<plugin filename="ignition-gazebo-apply-link-wrench-system" '
+                    'name="ignition::gazebo::systems::ApplyLinkWrench"/>'
+                )
+                world.write_text(world_xml.replace('</world>', plugin + '\n  </world>'))
         actions += [after_success(default_controllers, load_feedback)]
         actions += _simulation(session, default_controllers, world)
     else:
         actions += _hardware(session, controller_params, default_controllers, load_feedback)
     if session.enabled("use_rviz"):
         fallback = "collision_avoidance.rviz" if session.mode == "collision_avoidance" else "franka.rviz"
-        rviz = session.options["rviz_config"] or str(session.share / "visualization" / fallback)
-        actions.append(session.node("rviz2", "rviz2", arguments=["-d", rviz]))
+        rviz = session.options["rviz_config"]
+        if not rviz:
+            config = session.share / "visualization" / fallback
+            rviz = Path(session.temp.name) / fallback
+            settings = yaml.safe_load(config.read_text())
+            visualizer = settings["Visualization Manager"]
+            visualizer["Global Options"]["Fixed Frame"] = f"{session.arm}_link0"
+            if session.mode == "pick_place" and not session.options["vision_type"].startswith("simulate_"):
+                visualizer["Displays"].append({
+                    "Class": "rviz_default_plugins/Image",
+                    "Enabled": True,
+                    "Name": "RGB camera",
+                    "Topic": {"Value": "/camera/color/image_raw", "Reliability Policy": "Best Effort"},
+                    "Value": True,
+                })
+            rviz.write_text(yaml.safe_dump(settings, sort_keys=False))
+        actions.append(session.node("rviz2", "rviz2", arguments=["-d", str(rviz)]))
     return actions

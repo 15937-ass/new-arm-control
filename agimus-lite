@@ -6,27 +6,8 @@ action=${1:-shell}
 if (($#)); then shift; fi
 
 if [[ $action == image ]]; then
-    exec docker build -t "$image" "$workspace" "$@"
-fi
-
-docker_args=(--rm --init --net host --ipc host -i
-    --env ROS_DOMAIN_ID --env ROS_LOCALHOST_ONLY --env IGN_PARTITION
-    --env OMP_NUM_THREADS --env OPENBLAS_NUM_THREADS --env LIBGL_ALWAYS_SOFTWARE
-    --env QT_X11_NO_MITSHM=1 --volume "$workspace:/work/agimus_lite")
-if [[ -t 0 && -t 1 ]]; then
-    docker_args+=(-t)
-fi
-if [[ -n ${DISPLAY:-} && -d /tmp/.X11-unix ]]; then
-    mkdir -p "$workspace/.cache"
-    authfile="$workspace/.cache/Xauthority"
-    touch "$authfile"
-    chmod 600 "$authfile"
-    xauth nlist "$DISPLAY" | sed 's/^..../ffff/' | xauth -f "$authfile" nmerge -
-    docker_args+=(--env "DISPLAY=$DISPLAY" --env XAUTHORITY=/tmp/agimus-lite.xauth
-        --volume /tmp/.X11-unix:/tmp/.X11-unix:ro
-        --volume "$authfile:/tmp/agimus-lite.xauth:ro")
-else
-    docker_args+=(--env AGIMUS_LITE_VIRTUAL_DISPLAY=1)
+    "$workspace/dependencies/prepare-runtime"
+    exec docker build --network host -t "$image" "$workspace" "$@"
 fi
 
 case "$action" in
@@ -41,4 +22,57 @@ case "$action" in
         echo 'Usage: ./agimus-lite {image|build|launch|verify|shell|exec}' >&2
         exit 2 ;;
 esac
+authfile=
+if [[ -n ${DISPLAY:-} && -d /tmp/.X11-unix ]]; then
+    mkdir -p "$workspace/.cache"
+    authfile="$workspace/.cache/Xauthority"
+    touch "$authfile"
+    chmod 600 "$authfile"
+    xauth nlist "$DISPLAY" | sed 's/^..../ffff/' | xauth -f "$authfile" nmerge -
+fi
+
+if [[ -n ${AGIMUS_LITE_REUSE_CONTAINER:-} ]]; then
+    container=$AGIMUS_LITE_REUSE_CONTAINER
+    container_workspace=/home/gepetto/agimus_lite
+    if [[ $(docker inspect -f '{{.State.Running}}' "$container") != true ]]; then
+        docker start "$container" >/dev/null
+    fi
+    docker exec "$container" mkdir -p "$container_workspace"
+    if [[ $action == build ]]; then
+        docker cp "$workspace/src" "$container:$container_workspace/"
+    fi
+    if [[ $action == verify ]]; then
+        docker exec "$container" mkdir -p "$container_workspace/experiments"
+        docker cp "$workspace/experiments/verify.py" "$container:$container_workspace/experiments/"
+    fi
+    docker cp "$workspace/dependencies/container-env" "$container:$container_workspace/container-env"
+    exec_args=(-i)
+    if [[ -t 0 && -t 1 ]]; then
+        exec_args+=(-t)
+    fi
+    if [[ -n $authfile ]]; then
+        docker cp "$authfile" "$container:$container_workspace/Xauthority"
+        exec_args+=(--env "DISPLAY=$DISPLAY" --env "XAUTHORITY=$container_workspace/Xauthority")
+    fi
+    exec docker exec "${exec_args[@]}" --workdir "$container_workspace" \
+        --env ROS_DOMAIN_ID --env ROS_LOCALHOST_ONLY --env IGN_PARTITION \
+        --env OMP_NUM_THREADS --env OPENBLAS_NUM_THREADS --env LIBGL_ALWAYS_SOFTWARE \
+        "$container" ./container-env "$@"
+fi
+
+docker_args=(--rm --init --net host --ipc host -i
+    --env ROS_DOMAIN_ID --env ROS_LOCALHOST_ONLY --env IGN_PARTITION
+    --env OMP_NUM_THREADS --env OPENBLAS_NUM_THREADS --env LIBGL_ALWAYS_SOFTWARE
+    --env QT_X11_NO_MITSHM=1 --volume "$workspace:/work/agimus_lite")
+if [[ -t 0 && -t 1 ]]; then
+    docker_args+=(-t)
+fi
+if [[ -n $authfile ]]; then
+    docker_args+=(--env "DISPLAY=$DISPLAY" --env XAUTHORITY=/tmp/agimus-lite.xauth
+        --volume /tmp/.X11-unix:/tmp/.X11-unix:ro
+        --volume "$authfile:/tmp/agimus-lite.xauth:ro")
+else
+    docker_args+=(--env AGIMUS_LITE_VIRTUAL_DISPLAY=1)
+fi
+
 exec docker run "${docker_args[@]}" "$image" "$@"

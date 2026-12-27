@@ -34,13 +34,13 @@ ARGUMENTS = {
     "ocp_config": ("", None, "Override MPC OCP definition"),
     "task_config": ("", None, "Override trajectory or goal publisher ROS parameters"),
     "mpc_ocp": ("custom", ("custom", "default"), "Demo 03 OCP selection"),
-    "trajectory_period": ("4.0", None, "Demo 03 sinusoid period in seconds"),
-    "trajectory_amplitude": ("0.2", None, "Demo 03 sinusoid amplitude in radians"),
     "vision_type": ("apriltag_det", VISION, "Pick/place pose source"),
     "dataset_name": ("tless", ("tless", "ycbv"), "Object model dataset"),
     "object_name": ("obj_31", None, "HPP object name"),
     "camera_driver": ("auto", ("auto", "external"), "Start Gazebo or RealSense camera integration"),
     "happypose_config": ("", None, "HappyPose ROS parameters file to start a local detector"),
+    "plan_only": ("false", BOOL, "Compute the pick/place plan and keep the gripper and arm stationary"),
+    "release_height": ("0.15", None, "Simulated pick/place release height above the tray in meters"),
     "hpp_port": ("13341", None, "Local HPP CORBA port"),
     "visual_servoing": ("true", BOOL, "Enable visual servoing during the HPP approach path"),
     "use_ft_sensor": ("false", BOOL, "Enable the upstream force/torque broadcaster"),
@@ -68,6 +68,10 @@ def launch_setup(context):
     positions = [float(x) for x in options["initial_joint_position"].strip("\x27\"").split()]
     if len(positions) != 8 or not all(isfinite(x) for x in positions):
         raise RuntimeError("initial_joint_position requires eight finite positions")
+    if options["mode"] == "pick_place":
+        height = float(options["release_height"])
+        if not isfinite(height) or height <= 0:
+            raise RuntimeError("release_height must be a positive finite distance")
     session = Session(options)
     try:
         task, startup = experiment_actions(session)

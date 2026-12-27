@@ -2,7 +2,9 @@
 /build
 /install
 /log
-/.cache
+/.cache/*
+!/.cache/wheels
+!/.cache/runtime-sources
 /.ros
 /dependencies/sources
 /experiments

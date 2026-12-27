@@ -62,6 +62,7 @@ class Observer(Node):
         self.inputs = {}
         self.status = []
         self.truth = None
+        self.truth_rotation = None
         self.ground_history = []
         self.last_distance = -1.0
         self.create_subscription(Clock, "/clock", self.on_clock, qos_profile_sensor_data)
@@ -74,9 +75,10 @@ class Observer(Node):
             self.create_subscription(Duration, "/ocp_solve_time", self.on_solve, qos_profile_sensor_data)
             self.create_subscription(MpcDebug, "/mpc_debug", self.on_debug, qos_profile_sensor_data)
             self.create_subscription(MpcInput, "/mpc_input", self.on_input, qos_profile_sensor_data)
-        if mode == "collision_avoidance":
+        if mode in ("mpc", "collision_avoidance"):
             qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
             self.create_subscription(String, "/robot_description_with_collision", self.on_robot, qos)
+        if mode == "collision_avoidance":
             self.create_subscription(String, "/environment_description", self.on_environment, qos)
             self.create_subscription(Pose, "/obstacle_capsule_0", self.on_obstacle, qos_profile_sensor_data)
         if mode == "pick_place":
@@ -91,6 +93,12 @@ class Observer(Node):
 
     def on_robot(self, msg):
         self.robot_xml = msg.data
+        if self.mode == "mpc":
+            full = pin.buildModelFromXML(msg.data)
+            locked = [i for i in range(1, full.njoints) if full.names[i] not in JOINTS]
+            self.mpc_model = pin.buildReducedModel(full, locked, pin.neutral(full))
+            self.mpc_data = self.mpc_model.createData()
+            self.mpc_tcp = self.mpc_model.getFrameId("fer_hand_tcp")
 
     def on_environment(self, msg):
         self.env_xml = msg.data
@@ -167,6 +175,11 @@ class Observer(Node):
         if self.mode == "mpc" and reference is not None and len(reference.q) == 7:
             self.values["q_error_rad"].append(states[0, :7] - reference.q)
             self.values["dq_error_rad_s"].append(states[0, 7:] - reference.qdot)
+            goal = next((ee for ee in reference.ee_inputs if ee.frame_id == "fer_hand_tcp"), None)
+            if goal and hasattr(self, "mpc_model"):
+                pin.framesForwardKinematics(self.mpc_model, self.mpc_data, states[0, :7])
+                current = self.mpc_data.oMf[self.mpc_tcp].translation
+                self.values["translation_error_m"].append(np.linalg.norm(current - pose_array(goal.pose)[:3]))
         if self.mode == "collision_avoidance" and self.model and reference and reference.ee_inputs:
             pin.framesForwardKinematics(self.model.robot_model, self.pin_data, states[0, :7])
             actual = self.pin_data.oMf[self.tool_index].translation
@@ -183,12 +196,17 @@ class Observer(Node):
             if transform.child_frame_id.endswith("tagged_box"):
                 self.truth = np.array([transform.transform.translation.x, transform.transform.translation.y,
                                        transform.transform.translation.z])
+                r = transform.transform.rotation
+                self.truth_rotation = np.array([r.x, r.y, r.z, r.w])
                 self.ground_history.append((self.clock, self.truth.tolist()))
 
     def on_detection(self, msg):
         self.counts["vision_poses"] += 1
         if self.truth is not None and not any(item["state"] == "planned" for item in self.status):
-            self.values["pose_translation_error_m"].append(np.linalg.norm(pose_array(msg.pose)[:3] - self.truth))
+            detection = pose_array(msg.pose)
+            self.values["pose_translation_error_m"].append(np.linalg.norm(detection[:3] - self.truth))
+            cosine = abs(np.dot(detection[3:], self.truth_rotation))
+            self.values["pose_rotation_error_deg"].append(float(np.degrees(2 * np.arccos(np.clip(cosine, 0, 1)))))
 
     def initialize_distance(self):
         if self.robot_xml is None or self.env_xml is None or self.obstacle_pose is None:
@@ -223,7 +241,10 @@ class Observer(Node):
             summary[name] = values
         if self.mode == "pick_place":
             summary["status"] = self.status
+            for state in ("planning", "planned", "grasped", "complete"):
+                summary[state] = any(item["state"].split(":", 1)[0] == state for item in self.status)
             if self.ground_history:
+                summary["peak_object_z_m"] = max(position[2] for _stamp, position in self.ground_history)
                 summary["initial_object_position_m"] = self.ground_history[0][1]
                 summary["final_object_position_m"] = self.ground_history[-1][1]
         return summary
@@ -243,6 +264,8 @@ def stop_gazebo(partition):
 def execute(args, out):
     if args.baseline and args.mode == "pick_place":
         raise ValueError("The original pick task requires an interactive operator. See EXPERIMENTS.md.")
+    if args.disturbance and (args.baseline or args.mode != "collision_avoidance"):
+        raise ValueError("--disturbance applies to Lite collision_avoidance")
     package = MODES[args.mode] if args.baseline else "agimus_lite"
     launch_args = ["use_rviz:=false", "gz_headless:=true"]
     launch_args += ["use_gazebo:=true"] if args.baseline else [f"mode:={args.mode}"]
@@ -277,20 +300,43 @@ def execute(args, out):
                     node.status[-1]["state"] == "complete" or node.status[-1]["state"].startswith("failed:")
                 ), args.timeout)
                 result["passed"] = node.status[-1]["state"] == "complete"
+                if result["passed"]:
+                    completed_sim = node.clock
+                    wait_for(lambda: node.clock - completed_sim >= 0.6, 30)
                 if node.ground_history:
                     x, y, z = node.ground_history[-1][1]
                     result["object_in_destination_bin"] = abs(x - 0.422) < 0.18 and abs(y + 0.16) < 0.135 and 0.015 < z < 0.21
                     result["passed"] &= result["object_in_destination_bin"]
+                elif result["passed"]:
+                    result["passed"] = False
+                    result["error"] = "No Gazebo ground truth to verify the final object position"
             else:
                 wait_for(lambda: node.first_control is not None and node.joints is not None, 90)
                 if args.mode == "collision_avoidance":
                     wait_for(node.initialize_distance, 15)
                 node.start = node.clock
+                if args.disturbance:
+                    wait_for(lambda: node.clock - node.start >= 3.0, args.timeout)
+                    entity = 'name: "panda::fer_hand", type: LINK'
+                    result["disturbance"] = {"force_y_n": 5.0, "start_sim_seconds": node.clock}
+                    subprocess.run([
+                        "ign", "topic", "-t", "/world/empty/wrench/persistent", "-m",
+                        "ignition.msgs.EntityWrench", "-p", f"entity: {{ {entity} }} wrench: {{ force: {{ y: 5 }} }}",
+                    ], env=env, check=True, timeout=15, stdout=log, stderr=log)
+                    try:
+                        until = node.clock + 0.4
+                        wait_for(lambda: node.clock >= until, 30)
+                    finally:
+                        subprocess.run([
+                            "ign", "topic", "-t", "/world/empty/wrench/clear", "-m",
+                            "ignition.msgs.Entity", "-p", entity,
+                        ], env=env, check=True, timeout=15, stdout=log, stderr=log)
+                    result["disturbance"]["end_sim_seconds"] = node.clock
                 wait_for(lambda: node.clock - node.start >= args.sim_seconds, args.timeout)
                 result["passed"] = (len(node.values["positions_rad"]) > 10
                                     and np.max(np.ptp(node.values["positions_rad"], axis=0)) > 0.005
                                     and (args.mode == "pd_plus" or node.counts["mpc_debug"] > 10))
-        except RuntimeError as error:
+        except (RuntimeError, subprocess.SubprocessError) as error:
             result["error"] = str(error)
         finally:
             result["wall_seconds"] = round(time.monotonic() - start_wall, 3)
@@ -314,6 +360,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=MODES)
     parser.add_argument("--baseline", action="store_true")
+    parser.add_argument("--disturbance", action="store_true", help="Apply a 5 N lateral pulse in the Lite Gazebo collision mode")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--sim-seconds", default=16.0, type=float)
     parser.add_argument("--timeout", default=160.0, type=float)

@@ -1,0 +1,7 @@
+Starting >>> franka_gripper
+[2.157s] WARNING:colcon.colcon_ros.prefix_path.ament:The path '/usr/local' in the environment variable AMENT_PREFIX_PATH doesn't contain any 'local_setup.*' files.
+Finished <<< franka_gripper [2min 55s]
+Starting >>> franka_hardware
+Finished <<< franka_hardware [1min 55s]
+
+Summary: 2 packages finished [4min 52s]

@@ -1,26 +1,27 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y --no-install-recommends \
-    ros-humble-apriltag-ros=3.4.0-1jammy.20261110.122313 \
-    ros-humble-image-proc=3.0.9-1jammy.20261110.102530 \
-    xvfb xauth
-rm -rf /var/lib/apt/lists/*
-/usr/bin/python3 -m pip install --no-cache-dir --target /opt/agimus-lite-python numpy==1.24.4
 
+if [[ ${1:-} == apt ]]; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get -o Acquire::Languages=none update
+    apt-get install -y --no-install-recommends \
+        ros-humble-apriltag-ros=3.4.0-1jammy.20261110.122313 \
+        ros-humble-image-proc=3.0.9-1jammy.20261110.102530 \
+        xvfb xauth
+    rm -rf /var/lib/apt/lists/*
+    exit
+fi
+
+/usr/bin/python3 -m pip install --no-cache-dir --no-index --find-links /tmp/agimus-lite-build \
+    --target /opt/agimus-lite-python numpy==1.24.4
 build_dir=$(mktemp -d)
 trap 'rm -rf "$build_dir"' EXIT
-fetch() {
-    local repo=$1 revision=$2 directory=$3
-    git init -q "$directory"
-    git -C "$directory" fetch --quiet --depth=1 "$repo" "$revision"
-    git -C "$directory" checkout --quiet --detach FETCH_HEAD
-}
-fetch https://github.com/florent-lamiraux/hpp-bin-picking.git \
-    f5260452b18ceb9acdd1352beae180bc48c46894 "$build_dir/bin-picking"
-fetch https://github.com/jrl-umi3218/jrl-cmakemodules.git \
-    c6cdbceb84e26b090bd1a52c083c7c22f7924467 "$build_dir/bin-picking/cmake"
+archive_dir=/tmp/agimus-lite-build
+mkdir -p "$build_dir/bin-picking/cmake" "$build_dir/viewer"
+tar -xf "$archive_dir/hpp-bin-picking.tar" -C "$build_dir/bin-picking"
+tar -xf "$archive_dir/jrl-cmakemodules.tar" -C "$build_dir/bin-picking/cmake"
+tar -xf "$archive_dir/hpp-gepetto-viewer-v7.tar" -C "$build_dir/viewer"
+
 sed -i 's|hpp/pinocchio/joint-collection.hh|hpp/pinocchio/joint.hh|' \
     "$build_dir/bin-picking/src/effector.cc"
 cmake -S "$build_dir/bin-picking" -B "$build_dir/build" -DCMAKE_BUILD_TYPE=Release \
@@ -28,8 +29,7 @@ cmake -S "$build_dir/bin-picking" -B "$build_dir/build" -DCMAKE_BUILD_TYPE=Relea
 cmake --build "$build_dir/build" --parallel 1
 cmake --install "$build_dir/build"
 
-fetch https://github.com/humanoid-path-planner/hpp-gepetto-viewer.git \
-    fcfdc2f5cf3912d104ce1a465b5949e565be73ba "$build_dir/viewer"
 cp -a "$build_dir/viewer/src/hpp/gepetto" /usr/local/lib/python3.10/site-packages/hpp/
 install -Dm644 "$build_dir/bin-picking/LICENSE" /usr/local/share/agimus-lite/hpp-bin-picking-LICENSE
 install -Dm644 "$build_dir/viewer/LICENSE" /usr/local/share/agimus-lite/hpp-gepetto-viewer-LICENSE
+rm -rf "$archive_dir"

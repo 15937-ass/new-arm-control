@@ -1,0 +1,7 @@
+# Gazebo contact experiment. The physical FCI gripper uses its own force action.
+# At a 24 mm finger displacement, 500 N/m commands 12 N before saturation.
+finger_gains:
+  p: 500.0
+  d: 8.0
+  i: 0.0
+  i_clamp: 0.0

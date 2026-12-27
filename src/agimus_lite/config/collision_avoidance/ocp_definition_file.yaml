@@ -52,7 +52,7 @@ running_model:
       active: true
       constraint:
         class: ConstraintModelResidual
-        lower: 0.01   # cm
+        lower: 0.01   # m (1 cm)
         upper: inf
         residual:
           class: ResidualDistanceCollision2
@@ -100,7 +100,7 @@ terminal_model:
       active: true
       constraint:
         class: ConstraintModelResidual
-        lower: 0.01   # cm
+        lower: 0.01   # m (1 cm)
         upper: inf
         residual:
           class: ResidualDistanceCollision2
