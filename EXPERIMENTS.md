@@ -59,6 +59,8 @@ Lite 的避障实测最小间距较 10 mm 下界低约 18 µm。结果按原值�
 | 从任务就绪至流程结束 | 40.53 s 仿真时间 |
 | MPC 预测节点数与求解耗时 P95 | 20 节点，71.25 ms |
 
+在独立容器用同一默认参数复跑了[第二次物理抓放](experiments/results/pick_place/standalone_physical_pick_place.json)。两次最终验证均成功规划、抓取和放置。第二次纸盒标签最高点为 0.561 m，最终在世界坐标 (0.426, −0.192, 0.046) m，任务从就绪到完成经历 36.67 s 仿真时间。样本为两次最终配置试验。[第二次阶段日志](experiments/results/pick_place/standalone_physical_run.log)
+
 [调试记录](experiments/results/pick_place/)保留夹爪增益不足和末端判定超时的试验。独立对比中，原版 Demo 05 的固定模拟感知没有提供可对比的物理成功率。
 
 ## 模型与资源差异
@@ -85,4 +87,10 @@ HappyPose 的真实模型推理需要模型权重和支持的数据集。现场 
 
 ## 独立容器
 
-从镜像摘要重新构建了 Lite 镜像，HPP bin-picking 与 HPP 8 兼容补丁随镜像编译。新容器通过 colcon 构建，能够导入 Pinocchio、Coal、COLMPC、Crocoddyl、mim_solvers 和本地 HPP 应用层。独立容器使用 Lite 的挂载路径与安装空间运行 Gazebo。PD+ 跟踪完成 8 s 仿真窗口，两个固定姿态感知分支均成功生成 HPP 计划。[PD+](experiments/results/integration/standalone_pd_plus.json) · [模拟 AprilTag](experiments/results/integration/standalone_sim_apriltag.json) · [模拟 HappyPose](experiments/results/integration/standalone_sim_happypose.json)
+从镜像摘要重新构建了 Lite 镜像，HPP bin-picking 与 HPP 8 兼容补丁随镜像编译。新容器通过 colcon 构建，能够导入 Pinocchio、Coal、COLMPC、Crocoddyl、mim_solvers 和本地 HPP 应用层。独立容器使用 Lite 的挂载路径与安装空间运行 Gazebo，四个模式均通过对应验证。PD+ 跟踪完成 8 s 仿真窗口，MPC 跟踪完成 10 s，在线避障完成 45 s，AprilTag 抓放完成了完整任务。两个固定姿态感知分支也均成功生成 HPP 计划。
+
+[PD+](experiments/results/integration/standalone_pd_plus.json) · [MPC](experiments/results/integration/standalone_mpc.json) · [在线避障](experiments/results/integration/standalone_collision_avoidance.json) · [物理抓放](experiments/results/pick_place/standalone_physical_pick_place.json) · [模拟 AprilTag](experiments/results/integration/standalone_sim_apriltag.json) · [模拟 HappyPose](experiments/results/integration/standalone_sim_happypose.json)
+
+独立容器串行运行 Gazebo 和 RViz 时也发布了三条轨迹。MPC 参考轨迹按求解器的非均匀时间步选取节点。[图形复测](experiments/results/integration/standalone_graphical_mpc.json)
+
+在同一镜像内从锁定源码重建了 `agimus_controller` 和 `agimus_controller_ros`。加载源码 overlay 后，Python 从其中导入了 `agimus_controller.mpc`。

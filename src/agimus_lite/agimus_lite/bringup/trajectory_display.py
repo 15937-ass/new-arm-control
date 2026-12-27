@@ -4,6 +4,8 @@ from collections import deque
 import numpy as np
 import pinocchio as pin
 import rclpy
+from agimus_controller.ocp_param_base import DTFactorsNSeq
+from agimus_controller.trajectory import TrajectoryBuffer
 from agimus_msgs.msg import MpcDebug, MpcInput
 from geometry_msgs.msg import Point
 from rclpy.node import Node
@@ -20,6 +22,11 @@ class TrajectoryDisplay(Node):
         self.joints = [f"{arm}_joint{i}" for i in range(1, 8)]
         self.base = f"{arm}_link0"
         self.tool = self.declare_parameter("tool_frame_id", f"{arm}_hand").value
+        sequence = DTFactorsNSeq(
+            factors=self.declare_parameter("dt_factors", [1]).value,
+            n_steps=self.declare_parameter("dt_steps", [19]).value,
+        )
+        self.horizon_indexes = TrajectoryBuffer(sequence).horizon_indexes
         self.model = self.data = None
         self.refs = {}
         self.actual = deque(maxlen=300)
@@ -68,8 +75,8 @@ class TrajectoryDisplay(Node):
         states = np.asarray(prediction.states_predictions.data).reshape(-1, nq + self.model.nv)
         predicted = [self.point(row[:nq]) for row in states]
         references = []
-        for index in range(prediction.trajectory_point_id, prediction.trajectory_point_id + len(states)):
-            msg = self.refs.get(index)
+        for offset in self.horizon_indexes:
+            msg = self.refs.get(prediction.trajectory_point_id + offset)
             if msg is None:
                 continue
             target = next((ee for ee in msg.ee_inputs if ee.frame_id == self.tool and any(ee.w_pose)), None)

@@ -1,0 +1,8 @@
+[pick_and_place-18] [INFO] [1798334094.107207702] [pick_and_place]: ready
+[pick_and_place-18] Path generated.
+[pick_and_place-18] [INFO] [1798334101.480082966] [pick_and_place]: planned
+[pick_and_place-18] [INFO] [1798334125.674362489] [pick_and_place]: closing_gripper
+[pick_and_place-18] [INFO] [1798334130.358367192] [pick_and_place]: grasped:0.0398
+[pick_and_place-18] [INFO] [1798334188.071556675] [pick_and_place]: Place endpoint TCP error 0.051 m, 0.082 rad
+[pick_and_place-18] [INFO] [1798334188.079270700] [pick_and_place]: releasing
+[pick_and_place-18] [INFO] [1798334243.038444711] [pick_and_place]: complete

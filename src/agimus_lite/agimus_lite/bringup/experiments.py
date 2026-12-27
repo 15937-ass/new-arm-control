@@ -35,13 +35,12 @@ def _mpc(session):
         replacements={"ocp_file": extra.get("ocp", {}).get("definition_yaml_file", "")},
     )
     mpc_config = yaml.safe_load(Path(config).read_text())["agimus_controller_node"]["ros__parameters"]
-    timing = {"ocp_dt": float(mpc_config["ocp"]["dt"])}
     controller = session.node(
         PACKAGE, "agimus_controller_node",
         parameters=[config, extra, {"moving_joint_names": session.joints}],
         remappings=[("robot_description", "robot_description_with_collision")],
     )
-    return controller, timing
+    return controller, mpc_config["ocp"]
 
 
 def _delayed_start(trigger, delay, node):
@@ -182,12 +181,19 @@ def experiment_actions(session):
     if session.mode == "pd_plus":
         params = session.config("pd_plus_controller_params.yaml", option="controller_config")
         return [session.node(PACKAGE, "pd_plus_controller", parameters=[params])], []
-    controller, timing = _mpc(session)
+    controller, ocp = _mpc(session)
+    timing = {"ocp_dt": float(ocp.get("dt", 0.01))}
     display = []
     if session.enabled("use_rviz"):
         tool = session.arm + ("_hand" if session.mode == "collision_avoidance" else "_hand_tcp")
+        sequence = ocp.get("dt_factor_n_seq", {})
         display = [session.node(
-            PACKAGE, "trajectory_display", parameters=[{"arm_id": session.arm, "tool_frame_id": tool}],
+            PACKAGE, "trajectory_display", parameters=[{
+                "arm_id": session.arm,
+                "tool_frame_id": tool,
+                "dt_factors": sequence.get("factors", [1]),
+                "dt_steps": sequence.get("n_steps", [19]),
+            }],
         )]
     if session.mode == "pick_place":
         task, startup = _pick_place(session, controller, timing)

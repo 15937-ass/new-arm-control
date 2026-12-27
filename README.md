@@ -56,7 +56,17 @@ unset AGIMUS_LITE_REUSE_CONTAINER
 ./dependencies/fetch-sources agimus_controller linear-feedback-controller franka_description
 ```
 
-省略名称可获取 [锁定表](dependencies/sources.tsv) 中全部审查源码。重建外部算法时可在独立 colcon overlay 中选择对应包，并在运行 Lite 前加载该 overlay。替换 Pinocchio、Coal、Crocoddyl 或 HPP 的 ABI 时，应一起重建相关绑定和依赖包。
+省略名称可获取 [锁定表](dependencies/sources.tsv) 中全部审查源码。可在独立容器中重建 AGIMUS 数值控制包，在实验前加载源码 overlay：
+
+```bash
+./agimus-lite exec colcon build --base-paths dependencies/sources/agimus_controller \
+  --packages-select agimus_controller agimus_controller_ros \
+  --build-base .cache/controller-build --install-base .cache/controller-install \
+  --executor sequential
+./agimus-lite exec bash -c 'source .cache/controller-install/local_setup.bash; ros2 launch agimus_lite bringup.launch.py mode:=mpc'
+```
+
+替换 Pinocchio、Coal、Crocoddyl 或 HPP 的 ABI 时，应一起重建相关绑定和依赖包。
 
 ## 真机
 
