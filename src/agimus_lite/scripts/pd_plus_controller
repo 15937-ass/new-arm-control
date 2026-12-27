@@ -1,0 +1,5 @@
+#!/usr/bin/env python3
+from agimus_lite.controllers.pd_plus import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

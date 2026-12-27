@@ -1,0 +1,365 @@
+<?xml version='1.0' encoding='utf-8'?>
+<sdf version="1.6">
+  <world name="empty">
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+    <plugin filename="ignition-gazebo-physics-system" name="gz::sim::systems::Physics">
+    </plugin>
+    <plugin filename="ignition-gazebo-user-commands-system" name="gz::sim::systems::UserCommands">
+    </plugin>
+    <plugin filename="ignition-gazebo-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster">
+    </plugin>
+    <plugin filename="ignition-gazebo-contact-system" name="gz::sim::systems::Contact">
+    </plugin>
+    <plugin filename="ignition-gazebo-forcetorque-system" name="ignition::gazebo::systems::ForceTorque">
+    </plugin>
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+          <surface>
+            <contact>
+              <ode>
+                <kp>2000</kp>
+                <kd>200</kd>
+              </ode>
+            </contact>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+          <material>
+            <ambient>0.8 0.8 0.8 1</ambient>
+            <diffuse>0.8 0.8 0.8 1</diffuse>
+            <specular>0.8 0.8 0.8 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="source_bin">
+      <static>true</static>
+      <pose>0.452 0.20 0.015 0 0 3.14159265359</pose>
+      <link name="base_link">
+        <collision name="bottom_collision">
+          <pose>0 0 0.0005 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.400 0.305 0.001</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="bottom_visual">
+          <pose>0 0 0.0005 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.400 0.305 0.001</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.30 0.34 0.42 1</ambient>
+            <diffuse>0.30 0.34 0.42 1</diffuse>
+          </material>
+        </visual>
+        <collision name="north_collision">
+          <pose>0 0.152 0.0475 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.398 0.001 0.093</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="north_visual">
+          <pose>0 0.152 0.0475 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.398 0.001 0.093</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.30 0.34 0.42 1</ambient>
+            <diffuse>0.30 0.34 0.42 1</diffuse>
+          </material>
+        </visual>
+        <collision name="south_collision">
+          <pose>0 -0.152 0.0475 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.398 0.001 0.093</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="south_visual">
+          <pose>0 -0.152 0.0475 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.398 0.001 0.093</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.30 0.34 0.42 1</ambient>
+            <diffuse>0.30 0.34 0.42 1</diffuse>
+          </material>
+        </visual>
+        <collision name="east_collision">
+          <pose>0.1995 0 0.0475 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.001 0.303 0.093</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="east_visual">
+          <pose>0.1995 0 0.0475 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.001 0.303 0.093</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.30 0.34 0.42 1</ambient>
+            <diffuse>0.30 0.34 0.42 1</diffuse>
+          </material>
+        </visual>
+        <collision name="west_collision">
+          <pose>-0.1995 0 0.0475 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.001 0.303 0.093</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="west_visual">
+          <pose>-0.1995 0 0.0475 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.001 0.303 0.093</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.30 0.34 0.42 1</ambient>
+            <diffuse>0.30 0.34 0.42 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="destination_bin">
+      <static>true</static>
+      <pose>0.422 -0.16 0.015 0 0 3.14159265359</pose>
+      <link name="base_link">
+        <collision name="bottom_collision">
+          <pose>0 0 0.0005 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.400 0.305 0.001</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="bottom_visual">
+          <pose>0 0 0.0005 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.400 0.305 0.001</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.30 0.34 0.42 1</ambient>
+            <diffuse>0.30 0.34 0.42 1</diffuse>
+          </material>
+        </visual>
+        <collision name="north_collision">
+          <pose>0 0.152 0.0475 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.398 0.001 0.093</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="north_visual">
+          <pose>0 0.152 0.0475 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.398 0.001 0.093</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.30 0.34 0.42 1</ambient>
+            <diffuse>0.30 0.34 0.42 1</diffuse>
+          </material>
+        </visual>
+        <collision name="south_collision">
+          <pose>0 -0.152 0.0475 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.398 0.001 0.093</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="south_visual">
+          <pose>0 -0.152 0.0475 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.398 0.001 0.093</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.30 0.34 0.42 1</ambient>
+            <diffuse>0.30 0.34 0.42 1</diffuse>
+          </material>
+        </visual>
+        <collision name="east_collision">
+          <pose>0.1995 0 0.0475 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.001 0.303 0.093</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="east_visual">
+          <pose>0.1995 0 0.0475 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.001 0.303 0.093</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.30 0.34 0.42 1</ambient>
+            <diffuse>0.30 0.34 0.42 1</diffuse>
+          </material>
+        </visual>
+        <collision name="west_collision">
+          <pose>-0.1995 0 0.0475 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.001 0.303 0.093</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="west_visual">
+          <pose>-0.1995 0 0.0475 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.001 0.303 0.093</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.30 0.34 0.42 1</ambient>
+            <diffuse>0.30 0.34 0.42 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="tagged_box">
+      <pose>0.422 0.20 0.128 0 0 -1.57079632679</pose>
+      <link name="tag">
+        <inertial>
+          <pose>0 -0.053 -0.055 0 0 0</pose>
+          <mass>0.12</mass>
+          <inertia>
+            <ixx>0.000397</ixx>
+            <ixy>0</ixy>
+            <ixz>0</ixz>
+            <iyy>0.000144</iyy>
+            <iyz>0</iyz>
+            <izz>0.000299</izz>
+          </inertia>
+        </inertial>
+        <collision name="carton_collision">
+          <pose>0 -0.053 -0.055 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.048 0.166 0.11</size>
+            </box>
+          </geometry>
+          <surface>
+            <friction>
+              <ode>
+                <mu>1.0</mu>
+                <mu2>1.0</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="carton_visual">
+          <pose>0 -0.053 -0.055 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.048 0.166 0.11</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.82 0.80 0.74 1</ambient>
+            <diffuse>0.82 0.80 0.74 1</diffuse>
+          </material>
+        </visual>
+        <visual name="apriltag_36h11_0">
+          <pose>0 0 0.0002 0 0 0</pose>
+          <geometry>
+            <mesh>
+              <uri>@MODEL_DIR@/tag/marker.dae</uri>
+            </mesh>
+          </geometry>
+        </visual>
+      </link>
+      <plugin filename="ignition-gazebo-pose-publisher-system" name="ignition::gazebo::systems::PosePublisher">
+        <publish_link_pose>false</publish_link_pose>
+        <publish_model_pose>true</publish_model_pose>
+        <use_pose_vector_msg>true</use_pose_vector_msg>
+        <update_frequency>30</update_frequency>
+      </plugin>
+    </model>
+    <plugin filename="ignition-gazebo-sensors-system" name="ignition::gazebo::systems::Sensors">
+      <render_engine>ogre</render_engine>
+    </plugin>
+    <model name="inspection_camera">
+      <static>true</static>
+      <pose>0.48 0.20 0.86 0 1.57079632679 1.57079632679</pose>
+      <link name="camera_link">
+        <sensor name="rgb" type="camera">
+          <always_on>true</always_on>
+          <update_rate>15</update_rate>
+          <topic>/agimus_lite/camera/image</topic>
+          <ignition_frame_id>sim_camera_optical_frame</ignition_frame_id>
+          <camera>
+            <camera_info_topic>/agimus_lite/camera/camera_info</camera_info_topic>
+            <horizontal_fov>0.95</horizontal_fov>
+            <image>
+              <width>640</width>
+              <height>480</height>
+              <format>R8G8B8</format>
+            </image>
+            <clip>
+              <near>0.05</near>
+              <far>3.0</far>
+            </clip>
+          </camera>
+        </sensor>
+      </link>
+    </model>
+  </world>
+</sdf>

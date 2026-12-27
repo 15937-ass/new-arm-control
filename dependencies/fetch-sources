@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+source_dir=${AGIMUS_LITE_SOURCE_DIR:-"$root/sources"}
+mkdir -p "$source_dir"
+
+while read -r name repo commit version; do
+    if (($#)) && [[ " $* " != *" $name "* ]]; then
+        continue
+    fi
+    target=$source_dir/$name
+    if [[ -e $target ]]; then
+        actual=$(git -C "$target" rev-parse HEAD)
+        if [[ $actual != "$commit" ]]; then
+            printf '%s is checked out at %s; locked revision is %s (%s)\n' "$name" "$actual" "$commit" "$version" >&2
+            exit 1
+        fi
+        continue
+    fi
+    stage=$(mktemp -d "$source_dir/.fetch-XXXXXX")
+    trap 'rm -rf "$stage"' EXIT
+    git init -q "$stage"
+    git -C "$stage" remote add origin "https://github.com/$repo.git"
+    git -C "$stage" fetch --quiet --depth=1 origin "$commit"
+    git -C "$stage" checkout --quiet --detach FETCH_HEAD
+    mv "$stage" "$target"
+    trap - EXIT
+    printf '%s %s\n' "$name" "$commit"
+done < "$root/sources.tsv"

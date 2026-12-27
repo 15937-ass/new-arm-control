@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+  <asset><unit name="meter" meter="1"/><up_axis>Z_UP</up_axis></asset>
+  <library_images><image id="tag"><init_from>tag36_11_00000.png</init_from></image></library_images>
+  <library_effects><effect id="ink"><profile_COMMON>
+    <newparam sid="surface"><surface type="2D"><init_from>tag</init_from></surface></newparam>
+    <newparam sid="sampler"><sampler2D><source>surface</source></sampler2D></newparam>
+    <technique sid="common"><lambert>
+      <ambient><color>1 1 1 1</color></ambient>
+      <diffuse><texture texture="sampler" texcoord="UV"/></diffuse>
+    </lambert></technique>
+  </profile_COMMON></effect></library_effects>
+  <library_materials><material id="marker"><instance_effect url="#ink"/></material></library_materials>
+  <library_geometries><geometry id="plane"><mesh>
+    <source id="points"><float_array id="p" count="12">-0.0275 -0.0275 0 0.0275 -0.0275 0 0.0275 0.0275 0 -0.0275 0.0275 0</float_array>
+      <technique_common><accessor source="#p" count="4" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+    <source id="tex"><float_array id="t" count="8">0 0 1 0 1 1 0 1</float_array>
+      <technique_common><accessor source="#t" count="4" stride="2"><param name="S" type="float"/><param name="T" type="float"/></accessor></technique_common></source>
+    <source id="normals"><float_array id="n" count="3">0 0 1</float_array>
+      <technique_common><accessor source="#n" count="1" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+    <vertices id="v"><input semantic="POSITION" source="#points"/></vertices>
+    <triangles count="2" material="marker"><input semantic="VERTEX" source="#v" offset="0"/><input semantic="TEXCOORD" source="#tex" offset="1" set="0"/><input semantic="NORMAL" source="#normals" offset="2"/><p>0 0 0 1 1 0 2 2 0 0 0 0 2 2 0 3 3 0</p></triangles>
+  </mesh></geometry></library_geometries>
+  <library_visual_scenes><visual_scene id="scene"><node><instance_geometry url="#plane"><bind_material><technique_common><instance_material symbol="marker" target="#marker"><bind_vertex_input semantic="UV" input_semantic="TEXCOORD" input_set="0"/></instance_material></technique_common></bind_material></instance_geometry></node></visual_scene></library_visual_scenes>
+  <scene><instance_visual_scene url="#scene"/></scene>
+</COLLADA>

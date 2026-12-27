@@ -1,0 +1,16 @@
+/**:
+  ros__parameters:
+    image_transport: raw
+    qos_profile: sensor_data
+    family: 36h11
+    size: 0.044
+    max_hamming: 0
+    pose_estimation_method: pnp
+    detector:
+      threads: 1
+      decimate: 1.0
+      refine: true
+    tag:
+      ids: [0]
+      frames: [tless-obj_000031]
+      sizes: [0.044]

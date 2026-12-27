@@ -1,0 +1,20 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="environment">
+  <xacro:include filename="$(find agimus_lite)/models/pick_place/urdf/support.urdf.xacro" />
+
+  <xacro:arg name="physical_scene" default="false" />
+  <xacro:support />
+  <joint name="support_to_box" type="fixed">
+    <parent link="support_link" />
+    <child link="big_box_link" />
+    <xacro:if value="$(arg physical_scene)">
+      <origin xyz="-0.03 -0.20 0.920" />
+    </xacro:if>
+    <xacro:unless value="$(arg physical_scene)">
+      <origin xyz="0.06 -0.2 0.761" />
+    </xacro:unless>
+  </joint>
+
+  <xacro:include filename="$(find agimus_lite)/models/pick_place/urdf/obstacles.xacro"/>
+
+</robot>

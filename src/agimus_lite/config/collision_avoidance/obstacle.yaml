@@ -1,0 +1,4 @@
+obstacle_pose_publisher_node:
+  ros__parameters:
+    position: [0.5, 0.0, 0.2]
+    orientation_xyzw: [1.0, 0.0, 0.0, 0.0]

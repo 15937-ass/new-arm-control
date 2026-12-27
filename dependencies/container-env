@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -eo pipefail
+source /opt/ros/humble/setup.bash
+source /home/gepetto/agimus_deps_ws/install/local_setup.bash
+export PYTHONPATH="/opt/agimus-lite-python:${PYTHONPATH:-}"
+if [[ -f install/local_setup.bash ]]; then
+    source install/local_setup.bash
+fi
+export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-86}
+export ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY:-1}
+export OMP_NUM_THREADS=${OMP_NUM_THREADS:-1}
+export OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-1}
+export LIBGL_ALWAYS_SOFTWARE=${LIBGL_ALWAYS_SOFTWARE:-1}
+export PYTHONUNBUFFERED=1
+if [[ ${AGIMUS_LITE_VIRTUAL_DISPLAY:-0} == 1 && -z ${DISPLAY:-} ]]; then
+    exec xvfb-run --auto-servernum --server-args="-screen 0 1280x800x24" "$@"
+fi
+exec "$@"

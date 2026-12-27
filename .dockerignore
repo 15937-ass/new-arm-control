@@ -1,0 +1,9 @@
+/.git
+/build
+/install
+/log
+/.cache
+/.ros
+/dependencies/sources
+/experiments
+/src

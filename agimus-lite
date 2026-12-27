@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+workspace=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+image=${AGIMUS_LITE_IMAGE:-agimus-lite:humble}
+action=${1:-shell}
+if (($#)); then shift; fi
+
+if [[ $action == image ]]; then
+    exec docker build -t "$image" "$workspace" "$@"
+fi
+
+docker_args=(--rm --init --net host --ipc host -i
+    --env ROS_DOMAIN_ID --env ROS_LOCALHOST_ONLY --env IGN_PARTITION
+    --env OMP_NUM_THREADS --env OPENBLAS_NUM_THREADS --env LIBGL_ALWAYS_SOFTWARE
+    --env QT_X11_NO_MITSHM=1 --volume "$workspace:/work/agimus_lite")
+if [[ -t 0 && -t 1 ]]; then
+    docker_args+=(-t)
+fi
+if [[ -n ${DISPLAY:-} && -d /tmp/.X11-unix ]]; then
+    mkdir -p "$workspace/.cache"
+    authfile="$workspace/.cache/Xauthority"
+    touch "$authfile"
+    chmod 600 "$authfile"
+    xauth nlist "$DISPLAY" | sed 's/^..../ffff/' | xauth -f "$authfile" nmerge -
+    docker_args+=(--env "DISPLAY=$DISPLAY" --env XAUTHORITY=/tmp/agimus-lite.xauth
+        --volume /tmp/.X11-unix:/tmp/.X11-unix:ro
+        --volume "$authfile:/tmp/agimus-lite.xauth:ro")
+else
+    docker_args+=(--env AGIMUS_LITE_VIRTUAL_DISPLAY=1)
+fi
+
+case "$action" in
+    build)
+        set -- colcon build --base-paths src --merge-install --symlink-install \
+            --executor sequential --packages-up-to agimus_lite "$@" ;;
+    launch) set -- ros2 launch agimus_lite bringup.launch.py "$@" ;;
+    verify) set -- python3 experiments/verify.py "$@" ;;
+    shell) set -- bash "$@" ;;
+    exec) ;;
+    *)
+        echo 'Usage: ./agimus-lite {image|build|launch|verify|shell|exec}' >&2
+        exit 2 ;;
+esac
+exec docker run "${docker_args[@]}" "$image" "$@"
