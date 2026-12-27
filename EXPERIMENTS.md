@@ -26,6 +26,41 @@
 - [真机接口模型核查](experiments/results/hardware-model.log)与[驱动源码构建](experiments/results/hardware-build.log)。Franka Panda 和 FR3 的真实、Gazebo 和 GenericSystem 模型均能展开，关节位置、速度、力矩接口及模型限制均有检查。锁定源码的 `franka_hardware` 和 `franka_gripper` 已编译。本次没有连接真机。
 - [对比 JSON](experiments/results/comparison/)包含测量窗口、采样数和误差分量。原版固定模拟检测不是物理抓放基线，Lite 相机、标签、箱体和接触场景是为验证真实图像与刚体接触而加入的。
 
+## 原版与 Lite 定量对比
+
+| 模式和指标 | 原版 | Lite |
+| --- | ---: | ---: |
+| PD+ 关节角误差 RMS，rad | 0.02351 | 0.02485 |
+| PD+ 关节速度误差 RMS，rad/s | 0.03739 | 0.03785 |
+| PD+ 前馈力矩 RMS，N·m | 9.347 | 9.036 |
+| MPC 末端平移误差 RMS，mm | 16.68 | 16.67 |
+| MPC 求解耗时 P95，ms | 62.74 | 123.80 |
+| MPC KKT 范数 P95 | 3.01 × 10⁻⁵ | 5.26 × 10⁻⁵ |
+| 避障末端平移误差 RMS，m | 0.1190 | 0.1441 |
+| 避障实测最小间距，mm | 13.902 | 9.982 |
+| 避障实测低于 10 mm 的采样数 | 0 / 359 | 1 / 377 |
+| 避障预测最小间距，mm | 9.986 | 9.980 |
+| 避障预测低于 10 mm 的窗口数 | 1 / 687 | 4 / 766 |
+| 避障求解耗时 P95，ms | 81.92 | 31.38 |
+
+Lite 的避障实测最小间距较 10 mm 下界低约 18 µm。结果按原值记录。实际运动距离取决于控制和跟踪误差，预测距离也受求解容差影响。两套系统的执行顺序和 VM 并行负载有差异，墙钟耗时可作为本次运行记录。
+
+## AprilTag 物理抓放
+
+[通过的完整任务](experiments/results/pick_place/physical_trial.json)使用 Gazebo RGB 图像与内参、AprilTag、HPP、原版视觉伺服 MPC 和 ros2_control 夹爪。纸盒被提离源箱，完成搬运、张爪和撤离，最终留在目标箱内。[阶段日志](experiments/results/pick_place/physical_run.log)
+
+| 本次观测 | 数据 |
+| --- | --- |
+| 定位误差 RMS | 5.23 mm，0.113° |
+| HPP 规划时长 | 1.19 s 仿真时间 |
+| 接触后测得手指开口 | 40.2 mm |
+| 纸盒标签最高点 | 0.559 m |
+| 纸盒标签最终位置（世界坐标） | (0.376, −0.108, 0.046) m |
+| 从任务就绪至流程结束 | 40.53 s 仿真时间 |
+| MPC 预测节点数与求解耗时 P95 | 20 节点，71.25 ms |
+
+[调试记录](experiments/results/pick_place/)保留夹爪增益不足和末端判定超时的试验。独立对比中，原版 Demo 05 的固定模拟感知没有提供可对比的物理成功率。
+
 ## 模型与资源差异
 
 Lite 的 PD+、MPC 跟踪和在线避障沿用上游 Panda、实验参考与数值参数。控制器启动改成在广播器就绪后成组激活，并直接向 MPC 和参考节点提供相同的关节列表及 OCP 时间步。日志和图形进程会影响墙钟统计。
@@ -33,3 +68,21 @@ Lite 的 PD+、MPC 跟踪和在线避障沿用上游 Panda、实验参考与数�
 抓放的 Gazebo 场景使用 480 × 360 RGB 相机、15 Hz 图像、原版纸盒外形、两个固定箱体及独立动态纸盒。软件渲染配置只改图像开销。HPP 使用原约束图和路径验证。Gazebo 夹爪在抓放模式使用单独的接触力增益，真机继续通过 Franka 的 Grasp action。视觉 TF 保留最后一次有效检测应对手指遮挡。
 
 HappyPose 的真实模型推理需要模型权重和支持的数据集。现场 RealSense 标定和真实机械臂实验仍需在实物环境验证。
+
+## 图形与扰动检查
+
+- 打开 Gazebo 和 RViz 运行 MPC，记录 6 s 仿真、31 个预测节点及 29 次轨迹标记更新。标记同时包含参考、预测和实测三条曲线。[测量](experiments/results/integration/lite_graphical_mpc.json) · [图形进程日志](experiments/results/integration/graphical.log)
+- 向 Gazebo 的 Panda 手部施加 5 N 侧向脉冲，仿真时钟持续约 0.53 s。14 s 窗口内持续求解，实测最小距离 43.0 mm。该试验验证扰动入口及控制链。[测量](experiments/results/integration/lite_disturbance.json)
+
+```bash
+./agimus-lite verify collision_avoidance --disturbance --sim-seconds 14 \
+  --output experiments/runs/disturbance.json
+./agimus-lite verify mpc --sim-seconds 6 --require-visualization \
+  --launch-arg use_rviz:=true --launch-arg gz_headless:=false \
+  --output experiments/runs/graphical-mpc.json
+```
+
+
+## 独立容器
+
+从镜像摘要重新构建了 Lite 镜像，HPP bin-picking 与 HPP 8 兼容补丁随镜像编译。新容器通过 colcon 构建，能够导入 Pinocchio、Coal、COLMPC、Crocoddyl、mim_solvers 和本地 HPP 应用层。独立容器使用 Lite 的挂载路径与安装空间运行 Gazebo。PD+ 跟踪完成 8 s 仿真窗口，两个固定姿态感知分支均成功生成 HPP 计划。[PD+](experiments/results/integration/standalone_pd_plus.json) · [模拟 AprilTag](experiments/results/integration/standalone_sim_apriltag.json) · [模拟 HappyPose](experiments/results/integration/standalone_sim_happypose.json)

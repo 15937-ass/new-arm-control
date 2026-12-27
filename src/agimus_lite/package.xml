@@ -3,7 +3,7 @@
   <name>agimus_lite</name>
   <version>0.1.0</version>
   <description>AGIMUS Panda control, planning and perception experiments.</description>
-  <maintainer email="maintainers@agimus-project.eu">AGIMUS Lite contributors</maintainer>
+  <maintainer email="agimus-lite@example.org">AGIMUS Lite contributors</maintainer>
   <license>BSD-3-Clause</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_python</buildtool_depend>

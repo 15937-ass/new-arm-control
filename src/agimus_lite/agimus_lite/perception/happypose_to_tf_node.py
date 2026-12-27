@@ -1,6 +1,7 @@
 import sys
 import rclpy
 from rclpy.node import Node
+from rclpy.time import Time
 from rclpy.qos import qos_profile_system_default
 from tf2_ros import TransformBroadcaster, TransformException
 from tf2_ros.buffer import Buffer
@@ -55,22 +56,23 @@ class HappyposeToTf(Node):
         return self.get_parameter("base_name").value
 
     def vision_callback(self, vision_msg: Detection2DArray) -> None:
-        if vision_msg.detections == []:
+        detections = [detection for detection in vision_msg.detections if detection.results]
+        if not detections:
             return
-        image_stamp = vision_msg.detections[0].header.stamp
-        camera_name = vision_msg.detections[0].header.frame_id
+        image_stamp = detections[0].header.stamp
+        camera_name = detections[0].header.frame_id
         base_frame = self._base_frame
         try:
             wMc = transform_msg_to_se3(
                 self.tf_buffer.lookup_transform(
-                    base_frame, camera_name, image_stamp
+                    base_frame, camera_name, Time.from_msg(image_stamp)
                 ).transform
             )
         except TransformException as ex:
             self.get_logger().info(f"Could not get camera pose: {ex}")
             return
         ts = list()
-        for pose_detection in vision_msg.detections:
+        for pose_detection in detections:
             cMo = pose_msg_to_se3(pose_detection.results[0].pose.pose)
             wMo = wMc * cMo
             t = TransformStamped()

@@ -182,6 +182,7 @@ class SimpleTrajectoryPublisher(TrajectoryPublisherBase):
         self.croco_nq = 7
         self.future_init_done = Future()
         self.future_trajectory_done = Future()
+        self.last_reference = None
 
         self.trajectory = self.get_trajectory(self.params.trajectory_name)
         self.get_logger().info("Simple trajectory publisher node started.")
@@ -373,14 +374,21 @@ class SimpleTrajectoryPublisher(TrajectoryPublisherBase):
                 throttle_duration_sec=5.0,
             )
             return
-        w_traj_point = self.trajectory.get_traj_point_at_t(self.t)
-        w_traj_point.point.id = self._id
-        msg = weighted_traj_point_to_mpc_msg(w_traj_point)
-        self._id += 1
+        if self.future_trajectory_done.done():
+            # The task keeps the terminal sample in the MPC buffer while the
+            # robot settles at the planned endpoint.
+            msg = self.last_reference
+            msg.id = self._id
+        else:
+            w_traj_point = self.trajectory.get_traj_point_at_t(self.t)
+            w_traj_point.point.id = self._id
+            msg = weighted_traj_point_to_mpc_msg(w_traj_point)
+            self.last_reference = msg
+            if self.trajectory.trajectory_is_done:
+                self.future_trajectory_done.set_result(True)
 
+        self._id += 1
         self.publisher_.publish(msg)
-        if self.trajectory.trajectory_is_done and not self.future_trajectory_done.done():
-            self.future_trajectory_done.set_result(True)
         self.t += self.dt
 
 

@@ -36,7 +36,7 @@ export AGIMUS_LITE_REUSE_CONTAINER=agimus-dev
 
 - `vision_type:=apriltag_det` 使用图像检测。真机分支支持 RealSense 和图像校正。使用已有相机时设 `camera_driver:=external`。
 - `vision_type:=happypose` 接收 `/happypose/detections`。安装 HappyPose ROS 和模型后，可用 `happypose_config:=/绝对路径/happypose.yaml` 启动检测器。仓库中的配置沿用上游 CUDA 参数，CPU 环境可选择 `device: cpu` 和较少的渲染线程。真实推理需要模型数据集对应的物体。Gazebo 默认纸盒场景专用于 AprilTag。
-- `simulate_apriltag_det` 和 `simulate_happypose` 保留固定姿态对照，分别经过 TF 和检测消息接口。
+- `simulate_apriltag_det` 和 `simulate_happypose` 保留固定姿态对照，分别经过 TF 和检测消息接口。可用 `plan_only:=true` 运行 HPP 规划检查。真实图像仿真的托盘释放高度由 `release_height` 配置。
 - `gz_headless:=true use_rviz:=false` 关闭 GUI，保留 Gazebo 物理和原控制频率。抓放的相机仍需要 OpenGL，当前 VM 默认软件渲染。BLAS 与 OpenMP 各使用一个线程。
 - `controller_config`、`ocp_config`、`task_config` 和 `lfc_config` 接收对应 YAML 的绝对路径。`record_bag:=/路径/新目录` 保存 ROS 话题。PD+ 在 `/pd_plus/reference` 发布带时间戳的位置和速度参考。
 - 运行中可用 `ros2 param set /obstacle_pose_publisher_node position '[0.5, 0.02, 0.22]'` 改变避障障碍物的位置。在 OCP YAML 的运行和终端节点处设置 `collision.constraint.lower`，默认 0.01 m。

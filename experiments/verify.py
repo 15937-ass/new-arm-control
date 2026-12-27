@@ -24,6 +24,7 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
 from tf2_msgs.msg import TFMessage
+from visualization_msgs.msg import MarkerArray
 
 MODES = {
     "pd_plus": "agimus_demo_02_simple_pd_plus",
@@ -76,6 +77,7 @@ class Observer(Node):
             self.create_subscription(MpcDebug, "/mpc_debug", self.on_debug, qos_profile_sensor_data)
             self.create_subscription(MpcInput, "/mpc_input", self.on_input, qos_profile_sensor_data)
         if mode in ("mpc", "collision_avoidance"):
+            self.create_subscription(MarkerArray, "/agimus_lite/trajectories", self.on_markers, 10)
             qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
             self.create_subscription(String, "/robot_description_with_collision", self.on_robot, qos)
         if mode == "collision_avoidance":
@@ -87,6 +89,11 @@ class Observer(Node):
             self.create_subscription(PoseStamped, "/object/detections", self.on_detection, qos_profile_sensor_data)
             self.create_subscription(TFMessage, "/agimus_lite/ground_truth", self.on_truth, qos_profile_sensor_data)
             self.trigger = self.create_client(Trigger, "/agimus_lite/pick_place/start")
+
+    def on_markers(self, msg):
+        curves = sum(len(marker.points) > 1 for marker in msg.markers)
+        self.counts["rendered_curves"] = max(curves, self.counts["rendered_curves"])
+        self.counts["marker_updates"] += 1
 
     def on_clock(self, msg):
         self.clock = seconds(msg.clock)
@@ -266,9 +273,13 @@ def execute(args, out):
         raise ValueError("The original pick task requires an interactive operator. See EXPERIMENTS.md.")
     if args.disturbance and (args.baseline or args.mode != "collision_avoidance"):
         raise ValueError("--disturbance applies to Lite collision_avoidance")
+    if args.plan_only and args.mode != "pick_place":
+        raise ValueError("--plan-only applies to pick_place")
     package = MODES[args.mode] if args.baseline else "agimus_lite"
     launch_args = ["use_rviz:=false", "gz_headless:=true"]
     launch_args += ["use_gazebo:=true"] if args.baseline else [f"mode:={args.mode}"]
+    if args.plan_only:
+        launch_args.append("plan_only:=true")
     command = ["ros2", "launch", package, "bringup.launch.py", *launch_args, *args.launch_arg]
     node = Observer(args.mode, args.baseline)
     partition = f"agimus-lite-measure-{os.getpid()}"
@@ -296,20 +307,24 @@ def execute(args, out):
                 wait_for(response.done, 10)
                 if not response.result().success:
                     raise RuntimeError(response.result().message)
+                expected = "planned" if args.plan_only else "complete"
                 wait_for(lambda: node.status and (
-                    node.status[-1]["state"] == "complete" or node.status[-1]["state"].startswith("failed:")
+                    node.status[-1]["state"] == expected or node.status[-1]["state"].startswith("failed:")
                 ), args.timeout)
-                result["passed"] = node.status[-1]["state"] == "complete"
-                if result["passed"]:
-                    completed_sim = node.clock
-                    wait_for(lambda: node.clock - completed_sim >= 0.6, 30)
-                if node.ground_history:
-                    x, y, z = node.ground_history[-1][1]
-                    result["object_in_destination_bin"] = abs(x - 0.422) < 0.18 and abs(y + 0.16) < 0.135 and 0.015 < z < 0.21
-                    result["passed"] &= result["object_in_destination_bin"]
-                elif result["passed"]:
-                    result["passed"] = False
-                    result["error"] = "No Gazebo ground truth to verify the final object position"
+                result["passed"] = node.status[-1]["state"] == expected
+                if not args.plan_only:
+                    if result["passed"]:
+                        completed_sim = node.clock
+                        wait_for(lambda: node.clock - completed_sim >= 0.6, 30)
+                    if node.ground_history:
+                        x, y, z = node.ground_history[-1][1]
+                        result["object_in_destination_bin"] = abs(x - 0.422) < 0.18 and abs(y + 0.16) < 0.135 and 0.015 < z < 0.21
+                        peak_z = max(position[2] for _stamp, position in node.ground_history)
+                        result["lifted_object"] = peak_z - node.ground_history[0][1][2] > 0.05
+                        result["passed"] &= result["object_in_destination_bin"] and result["lifted_object"]
+                    elif result["passed"]:
+                        result["passed"] = False
+                        result["error"] = "No Gazebo ground truth to verify the final object position"
             else:
                 wait_for(lambda: node.first_control is not None and node.joints is not None, 90)
                 if args.mode == "collision_avoidance":
@@ -318,6 +333,8 @@ def execute(args, out):
                 if args.disturbance:
                     wait_for(lambda: node.clock - node.start >= 3.0, args.timeout)
                     entity = 'name: "panda::fer_hand", type: LINK'
+                    q_before = node.joints.copy()
+                    sample_index = len(node.values["positions_rad"])
                     result["disturbance"] = {"force_y_n": 5.0, "start_sim_seconds": node.clock}
                     subprocess.run([
                         "ign", "topic", "-t", "/world/empty/wrench/persistent", "-m",
@@ -332,10 +349,16 @@ def execute(args, out):
                             "ignition.msgs.Entity", "-p", entity,
                         ], env=env, check=True, timeout=15, stdout=log, stderr=log)
                     result["disturbance"]["end_sim_seconds"] = node.clock
+                    during_pulse = np.asarray(node.values["positions_rad"][sample_index:])
+                    if during_pulse.size:
+                        result["disturbance"]["joint_excursion_rad"] = float(np.max(np.abs(during_pulse - q_before)))
                 wait_for(lambda: node.clock - node.start >= args.sim_seconds, args.timeout)
                 result["passed"] = (len(node.values["positions_rad"]) > 10
                                     and np.max(np.ptp(node.values["positions_rad"], axis=0)) > 0.005
                                     and (args.mode == "pd_plus" or node.counts["mpc_debug"] > 10))
+                if args.require_visualization and node.counts["rendered_curves"] < 3:
+                    result["passed"] = False
+                    result["error"] = "Reference, prediction and observed curves were not all published"
         except (RuntimeError, subprocess.SubprocessError) as error:
             result["error"] = str(error)
         finally:
@@ -360,7 +383,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=MODES)
     parser.add_argument("--baseline", action="store_true")
+    parser.add_argument("--plan-only", action="store_true", help="Verify HPP planning without executing the pick/place path")
     parser.add_argument("--disturbance", action="store_true", help="Apply a 5 N lateral pulse in the Lite Gazebo collision mode")
+    parser.add_argument("--require-visualization", action="store_true", help="Require the three MPC trajectory marker curves")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--sim-seconds", default=16.0, type=float)
     parser.add_argument("--timeout", default=160.0, type=float)
@@ -368,7 +393,7 @@ def main():
     parser.add_argument("--launch-arg", action="append", default=[])
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    rclpy.init()
+    rclpy.init(args=[])
     try:
         return 0 if execute(args, args.output) else 1
     finally:

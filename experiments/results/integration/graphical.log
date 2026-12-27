@@ -1,0 +1,4 @@
+[INFO] [ign gazebo-7]: process started with pid [642]
+[INFO] [rviz2-10]: process started with pid [653]
+[rviz2-10] [INFO] [1798333492.768793675] [rviz2]: OpenGl version: 4.5 (GLSL 4.5)
+[agimus_controller_node-13] [INFO] [1798333511.678053612] [agimus_controller_node]: MPC is initialized and buffer has enough data. Starting to compute controls.

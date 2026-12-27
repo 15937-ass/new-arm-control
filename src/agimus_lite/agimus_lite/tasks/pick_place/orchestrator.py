@@ -11,6 +11,7 @@ import typing as T
 
 
 import rclpy
+from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_system_default
 from geometry_msgs.msg import Pose, PoseStamped
@@ -44,7 +45,7 @@ def get_most_confident_object_pose(
     filtered_detections = [
         (d, d.results[0].hypothesis.score)
         for d in detection_msg.detections
-        if d.results[0].hypothesis.class_id
+        if d.results and d.results[0].hypothesis.class_id
         == map_object_id(object_name, dataset=dataset_name)
     ]
     if len(filtered_detections) == 0:
@@ -162,7 +163,7 @@ class Orchestrator(object):
             self._node.get_parameter("arm_id").get_parameter_value().string_value
         )
 
-        self.franka_gripper_cient = FrankaGripperClient(self._node, arm_id=self.arm_id)
+        self.franka_gripper = FrankaGripperClient(self._node, arm_id=self.arm_id)
 
         self.object_to_grasp_name = None
         self.start_obj_pose = None
@@ -303,10 +304,14 @@ class Orchestrator(object):
             # REAL setup, TODO: fix communication error when happy pose is running
             print("waiting for obj pose")
             if self.vision_type in ["simulate_happypose", "happypose"]:
-                object_detections = self.vision_client.wait_for_future()
-                obj_start_pose = get_most_confident_object_pose(
-                    object_detections, object_name, dataset_name=self.dataset_name
-                )
+                deadline = time.monotonic() + 15
+                obj_start_pose = ["", None]
+                while obj_start_pose[1] is None and time.monotonic() < deadline:
+                    remaining = deadline - time.monotonic()
+                    object_detections = self.vision_client.wait_for_future(timeout=max(0.01, remaining))
+                    obj_start_pose = get_most_confident_object_pose(
+                        object_detections, object_name, dataset_name=self.dataset_name
+                    )
             elif self.vision_type in ["simulate_apriltag_det", "apriltag_det"]:
                 apriltag_detections: PoseStamped = self.vision_client.wait_for_future()
                 obj_start_pose = [
@@ -325,15 +330,15 @@ class Orchestrator(object):
         return obj_start_pose, obj_goal_pose
 
     def open_gripper(self):
-        result = self.franka_gripper_cient.send_goal(position=0.039, max_effort=10.0)
+        result = self.franka_gripper.send_goal(position=0.039, max_effort=10.0)
         if not result.reached_goal:
             raise RuntimeError("Gripper did not reach its opening command")
 
     def close_gripper(self):
         if self.is_simulation:
-            result = self.franka_gripper_cient.send_goal(position=0.0, max_effort=self.param.max_holding_force)
+            result = self.franka_gripper.send_goal(position=0.0, max_effort=self.param.max_holding_force)
             return result.stalled
-        return self.franka_gripper_cient.grasp()
+        return self.franka_gripper.grasp()
 
     def joint_positions(self, state):
         positions = dict(zip(state.name, state.position))
@@ -405,13 +410,44 @@ class Orchestrator(object):
 
     def wait_for_endpoint(self, path, stage):
         target = np.asarray(path.call(path.length())[0][:7])
+        model = self.trajectory_publisher.robot_models.robot_model
+        frame = model.getFrameId(self.trajectory_publisher.ee_frame_name)
+        data = model.createData()
+        pin.framesForwardKinematics(model, data, target)
+        target_pose = data.oMf[frame].copy()
+
         deadline = time.monotonic() + 30
-        while time.monotonic() < deadline:
-            q = np.asarray(self.joint_positions(self.state_client.wait_for_future())[:7])
-            error = np.max(np.abs(q - target))
-            if error < 0.08:
-                return
-        raise RuntimeError(f"MPC {stage} endpoint tracking error {error:.3f} rad")
+        error = translation_error = rotation_error = float("nan")
+        executor = SingleThreadedExecutor()
+        executor.add_node(self._node)
+        executor.add_node(self.trajectory_publisher)
+        try:
+            while time.monotonic() < deadline:
+                state = self.state_client.wait_for_future(executor=executor)
+                q = np.asarray(self.joint_positions(state)[:7])
+                error = np.max(np.abs(q - target))
+                if error < 0.08:
+                    return
+                if self.physical_scene and stage == "place":
+                    # The nominal release is over the bin and above its
+                    # rim. Check the actual TCP on this redundant arm.
+                    pin.framesForwardKinematics(model, data, q)
+                    pose = data.oMf[frame]
+                    translation_error = np.linalg.norm(pose.translation - target_pose.translation)
+                    rotation_error = np.linalg.norm(pin.log3(target_pose.rotation.T @ pose.rotation))
+                    if error < 0.15 and translation_error < 0.06 and rotation_error < 0.18:
+                        self._node.get_logger().info(
+                            f"Place endpoint TCP error {translation_error:.3f} m, {rotation_error:.3f} rad",
+                        )
+                        return
+        finally:
+            executor.remove_node(self.trajectory_publisher)
+            executor.remove_node(self._node)
+            executor.shutdown()
+        detail = f"MPC {stage} endpoint error {error:.3f} rad"
+        if self.physical_scene and stage == "place":
+            detail += f", TCP {translation_error:.3f} m and {rotation_error:.3f} rad"
+        raise RuntimeError(detail)
 
     def go_to(
         self,

@@ -36,10 +36,13 @@ class AsyncSubscriber:
         if not self._future.done():
             self._future.set_result(msg)
 
-    def wait_for_future(self, timeout=15.0):
+    def wait_for_future(self, timeout=15.0, executor=None):
         """Blocks until a new joint state is received."""
         self._future = Future()  # Reset future for next call
-        rclpy.spin_until_future_complete(self._node, self._future, timeout_sec=timeout)
+        if executor is None:
+            rclpy.spin_until_future_complete(self._node, self._future, timeout_sec=timeout)
+        else:
+            executor.spin_until_future_complete(self._future, timeout_sec=timeout)
         if not self._future.done():
             raise RuntimeError(f"No fresh message received on {self._subscription.topic_name}")
         return deepcopy(self._future.result())

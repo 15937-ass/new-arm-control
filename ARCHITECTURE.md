@@ -39,7 +39,7 @@ flowchart LR
 `bringup.launch.py` 组装 ROS actions。机器人模块渲染共享的 Franka xacro，发布常规 URDF、Pinocchio 碰撞 URDF 和 SRDF。Gazebo 后端先生成机器人并激活广播器和夹爪，再成组激活 LFC 与状态估计器。FCI 后端应用默认碰撞阈值，再激活力矩控制器。上层实验节点在控制器激活后启动。
 
 - **PD+** 从 `/sensor` 获取测量，参考采用余弦位移和速度导数。控制律为 `τ = g(q) − Kp(q − qᵣ) − Kd(dq − dqᵣ)`。节点发布前馈、增益与线性化初态，C++ 插件按上游参数执行实时反馈和重力项处理。
-- **MPC** 的状态为 `[q, dq]`，输入为关节力矩。原版 `MPC.run` 按滚动窗口更新参考并热启动。Crocoddyl 的 Euler 动力学模型构成 shooting 问题，mim_solvers 的 `SolverCSQP` 求解。ROS 节点向 LFC 发布第一步前馈与反馈增益。
+- **MPC** 的状态为 `[q, dq]`，输入为关节力矩。正向动力学满足 `M(q)·ddq + h(q,dq) = τ`，Crocoddyl 通过 Pinocchio 计算加速度与导数，并用 Euler 积分连接 shooting 节点。各模式 YAML 决定状态、力矩、末端姿态或视觉残差的权重，并指定动态避障约束。原版 `MPC.run` 更新窗口和热启动，mim_solvers 的 `SolverCSQP` 求解。ROS 节点发布第一步前馈力矩及反馈矩阵，C++ LFC 执行 `τ_ff + K·(x₀ − x)`，配置启用原版重力项处理。
 - **抓放** 的 HPP 约束图组织空载、预抓、抓取、搬运和放置。HPP 验证碰撞并生成带时间参数的路径。任务采样 `q, dq, ddq` 后调用原版视觉伺服参考生成器，接近阶段启用视觉残差。手爪遮挡标签时延用相机最后观测的静止目标位姿。夹爪通过 ROS action 执行，Gazebo 纸盒是独立刚体。
 - **在线避障** 在运行和终端节点用 COLMPC 的 `ResidualDistanceCollision2` 约束手部胶囊到障碍物胶囊的距离。COLMPC 提供导数，Coal 提供几何计算，CSQP 联合优化整个窗口。障碍物 Pose 进入 MPC，RViz 显示实际、预测和参考轨迹。
 
